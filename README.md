@@ -45,6 +45,10 @@ próximo estado realimenta o controlador no passo seguinte, formando a
 malha fechada. Dois baselines (if/else por limiar de CPU, estilo
 Kubernetes HPA, e PID) servem de referência para comparação.
 
+Uma extensão (Parte 3) usa o NSGA-II para otimizar as funções de
+pertinência desse controlador sobre traces reais (NASA-HTTP e WorldCup98),
+replicando o método de um artigo de 2016.
+
 Documentação complementar: [`docs/SPEC.md`](docs/SPEC.md) (especificação
 completa) e [`docs/DECISOES.md`](docs/DECISOES.md) (decisões de modelagem
 e perguntas prováveis de apresentação).
@@ -153,8 +157,8 @@ perdendo a legibilidade do conjunto agregado.
 
 **Por que centroide?** É a defuzzificação mais suave: pequenas variações
 nas entradas mudam a saída continuamente, evitando saltos bruscos de `n`
-e dando uma função objetivo mais bem comportada para uma futura
-otimização (NSGA-II).
+e dando uma função objetivo mais bem comportada para a otimização por
+NSGA-II (Parte 3).
 
 ## 1.6 Modelo do ambiente (malha fechada)
 
@@ -175,7 +179,9 @@ Passos discretos `t = 0, 1, 2, ...`:
   controle não-trivial: reagir tarde custa SLO, reagir forte demais com
   antecedência custa dinheiro.
 - **SLO:** espera estimada `q(t) / (n(t) * capacidade)` acima de
-  `limite_slo = 2.0` passos conta como violação.
+  `limite_slo = 2.0` passos conta como violação. (Na extensão com traces
+  reais, [Parte 3](#33-ambiente-com-trace-e-baseline), o limite é 1.0 e as
+  chegadas vêm de uma série externa, sem ruído.)
 
 ## 1.7 Baselines e métricas de comparação
 
@@ -304,7 +310,9 @@ Os resultados devem ser lidos com estas ressalvas:
   pertinência e a base de regras (critério do `score`, que pesa as três
   entradas igualmente) foram ajustados por inspeção, não otimizados. Pesos
   iguais podem não ser ideais: por exemplo, a fila talvez devesse pesar
-  mais que a CPU. A otimização (NSGA-II) ficou como extensão futura.
+  mais que a CPU. A [Parte 3](#parte-3--extensão-workloads-reais--nsga-ii)
+  otimiza só as funções de pertinência com NSGA-II; as regras continuam
+  escritas à mão.
 - **Saída discretizada.** O centroide é arredondado para inteiro e limitado
   a `[-3, 3]`, o que limita a velocidade máxima de reação a picos muito
   maiores que o testado.
@@ -336,15 +344,23 @@ fuzzy-autoscaler/
 │   ├── simulation.py           # loop de realimentação
 │   ├── baselines.py            # controladores if/else e PID
 │   ├── metrics.py              # métricas de desempenho
+│   ├── workloads.py            # traces NASA e WorldCup98 (Parte 3)
+│   ├── otimizacao.py           # NSGA-II das funções de pertinência (Parte 3)
 │   └── viz/
 │       ├── realtime.py         # animação em tempo real
 │       └── inner_panel.py      # painel interno do fuzzy (pertinências etc.)
 ├── scripts/
-│   └── analise_sensibilidade.py  # sensibilidade das entradas (seção 1.8)
+│   ├── analise_sensibilidade.py  # sensibilidade das entradas (seção 1.8)
+│   ├── baixar_traces.py          # download dos traces brutos (Parte 3)
+│   ├── preparar_workloads.py     # janelas, escala, CSVs e Fig. 4 (Parte 3)
+│   ├── rodar_experimentos.py     # NSGA-II com 5 seeds e tabelas (Parte 3)
+│   └── plotar_consolidado.py     # frentes de Pareto consolidadas (Parte 3)
+├── data/                        # séries processadas (data/raw não versionado)
 ├── notebooks/
 │   └── projeto_fuzzy.ipynb
 ├── tests/
 ├── docs/                        # figuras, GIF, vídeo
+│   └── resultados/              # rodada final do NSGA-II (Parte 3)
 └── outputs/                     # saídas geradas (não versionadas)
 ```
 
@@ -356,11 +372,15 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Rodar a suíte de testes (a partir da raiz do projeto):
+Rodar a suíte de testes (a partir da raiz do projeto; leva alguns minutos,
+porque alguns testes rodam o NSGA-II em escala reduzida):
 
 ```bash
 pytest
 ```
+
+Os comandos da extensão (traces reais e NSGA-II) estão na seção
+[3.5](#35-como-reproduzir).
 
 Abrir o notebook final (já executado, com os resultados salvos — basta
 abrir para ler, ou rodar `Kernel > Restart & Run All` para reproduzir):
@@ -418,12 +438,16 @@ pico (`cpu=90`, `fila=35`, `tendencia=14`, decide `+2`):
 - [x] Fase 5 — Visualização em tempo real (`viz/realtime.py`) e painel interno do fuzzy (`viz/inner_panel.py`) (bônus)
 - [x] Fase 6 — Notebook final (`notebooks/projeto_fuzzy.ipynb`)
 - [x] Fase 7 — README completo e declaração de IA (vídeo de demonstração: gravação pendente pelo autor)
+- [x] Fase 8 — Extensão: workloads reais (`workloads.py`), NSGA-II (`otimizacao.py`), experimentos com 5 seeds e resultados em `docs/resultados/` (Parte 3)
 
 ## 2.5 Uso de IA generativa
 
 Este projeto foi desenvolvido com apoio de IA generativa (Claude Code) em
 papel par de programação, além de estar testando o modo de implementação do Spec-Driven-Development (SDD). Detalhes de uso sessão a sessão estão em [`AI_USAGE_LOG.md`](AI_USAGE_LOG.md); a declaração formal consta no
-início do notebook final.
+início do notebook final. A extensão da Parte 3 também foi feita com o
+Claude Code, e o log registra, entre outros pontos, que a seção do SPEC
+foi escrita depois de o código ter começado, e um bug da IA que foi
+corrigido.
 
 ---
 
