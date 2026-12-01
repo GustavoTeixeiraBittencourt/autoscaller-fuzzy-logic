@@ -154,3 +154,98 @@ do README/vídeo.
   headless (sem plot) e devolve as métricas da Seção 5, incluindo
   `slo_violations` e `cost` — nomes que o NSGA-II (dois objetivos) vai
   consumir diretamente.
+
+## 8. Extensão: workloads reais + NSGA-II
+
+Replicação do **método** de Ullah, A.; Li, J.; Hussain, A.; Shen, Y.,
+"Genetic optimization of fuzzy membership functions for cloud resource
+provisioning", IEEE SSCI 2016
+(<https://amjad-ullah.netlify.app/publication/conference-paper/3/3.pdf>).
+O NSGA-II otimiza as funções de pertinência do controlador fuzzy com dois
+objetivos (violação de SLO e custo) sobre os traces NASA-HTTP e
+WorldCup98. Os **números absolutos não são comparáveis**: o ambiente é
+outro (simulador próprio × CloudSim). As diferenças ficam em
+`docs/DECISOES.md`, seção "Divergências em relação ao artigo".
+
+Restrição geral: o modo sintético (Seção 4) continua funcionando
+exatamente como antes.
+
+### 8.1 Workloads
+
+- `scripts/baixar_traces.py` baixa para `data/raw/` (fora do git):
+  o log de julho/1995 da
+  [NASA-HTTP](https://ita.ee.lbl.gov/html/contrib/NASA-HTTP.html) (.gz
+  ASCII) e **um único arquivo** `wc_dayX_Y.gz` do
+  [WorldCup98](https://ita.ee.lbl.gov/html/contrib/WorldCup.html), de um
+  dia de jogo. Os links vêm das páginas.
+- `src/workloads.py`:
+  - `carregar_nasa(caminho) -> pd.Series` e `carregar_wc98(caminho) ->
+    pd.Series`: requisições por minuto. NASA: uma requisição por linha,
+    horário entre colchetes, linhas malformadas descartadas. WC98:
+    registros binários de 20 bytes big-endian (`timestamp, clientID,
+    objectID, size`: u32; `method, status, type, server`: u8), lidos com
+    um `dtype` estruturado do numpy.
+  - `recortar_janela(serie, horas=4)`: janela com o maior pico.
+  - `escalar(serie, pico_alvo)`: fator linear que põe o pico perto de, e
+    não acima de, `n_max * capacidade = 100` req/passo. `fila` e
+    `tendencia` devem ser conferidas contra os domínios fuzzy.
+- Séries processadas versionadas: `data/nasa_4h.csv` e
+  `data/wc98_4h.csv` (geradas por `scripts/preparar_workloads.py`).
+- `docs/fig4_workloads.png`, no formato da Fig. 4 do artigo: painéis
+  "Worldcup" e "Nasa" lado a lado, X em horas desde o início da janela
+  (00–04), Y em requisições por minuto (×1000), valores **originais**.
+- O terceiro workload do artigo ("Dualphase") não tem fonte publicada e
+  fica de fora.
+
+### 8.2 Ambiente com série externa
+
+- `ConfigAmbiente.serie_chegadas: Optional[np.ndarray] = None`. Quando
+  presente, `chegadas(t)` é o valor da série (1 passo = 1 minuto), no
+  lugar da senoide/Poisson/pico, **sem ruído** (fidelidade ao artigo).
+  `ruido_serie=False` por padrão; `True` liga Poisson em torno da série.
+- `simular`/`avaliar`/`tabela_comparativa`: `passos=None` significa o
+  tamanho da série (ou 500 no modo sintético, como antes). Passar do fim
+  da série é erro.
+- `config_para_trace("nasa" | "wc98") -> ConfigAmbiente`.
+- Baseline: fuzzy manual (`VETOR_PADRAO`) medido com `avaliar()` nos dois
+  traces (equivalente à Tabela II do artigo).
+
+### 8.3 NSGA-II (`src/otimizacao.py`, pymoo)
+
+- `AutoscalerProblem(ElementwiseProblem)`: as 14 variáveis reais de
+  `params_to_controller`, com limites iguais aos domínios fuzzy; minimiza
+  `slo_violations` e `cost` de `avaliar()`.
+- `repair()` aplicado por uma classe `Repair` do pymoo antes da avaliação.
+- Crossover SBX e mutação polinomial. Ponto de partida: população 40, 30
+  gerações, ajustados pelo tempo medido para ~5–10 min por trace.
+- `rodar_nsga2(trace, seed)`: devolve a frente de Pareto (variáveis e
+  objetivos) e salva em `outputs/`.
+- `extrair_solucoes(frente)`: melhor em custo, melhor em SLO e melhor
+  combinada (mais próxima do ponto ideal com objetivos normalizados).
+  Como a seção V-B do artigo descreve outro critério para a combinada
+  (menor `RPD_custo + RPD_slo`), ele é calculado à parte
+  (`combinada_rpd`) quando a baseline é informada.
+- `rpd(otimizado, baseline) = (otimizado - baseline) / baseline * 100`
+  (negativo = melhoria; indefinido com baseline zero).
+- Gráfico da frente de Pareto com a baseline manual marcada, em `docs/`.
+
+### 8.4 Experimentos
+
+`scripts/rodar_experimentos.py`: para cada trace, NSGA-II com 5 seeds
+registradas, 3 soluções por execução, RPD contra a baseline manual, e
+tabelas no formato Tabela II × Tabela III (média ± desvio padrão, melhor
+e pior) em CSV e Markdown em `outputs/`. Antes da entrega final só é
+executado um **piloto** (NASA, 1 seed).
+
+### 8.5 Critérios de aceite
+
+1. `pytest` passa (testes antigos e novos); o modo sintético reproduz as
+   métricas anteriores à extensão.
+2. Cada módulo novo tem testes em `tests/`.
+3. `docs/fig4_workloads.png` gerado com os dois traces.
+4. Baseline manual medida nos dois traces e registrada no `DECISOES.md`.
+5. Piloto do NSGA-II no NASA executado de ponta a ponta, gerando a frente
+   de Pareto.
+6. `pymoo` com versão fixada no `requirements.txt`.
+7. `SPEC.md`, `DECISOES.md` e `AI_USAGE_LOG.md` atualizados; um commit
+   (conventional commits).

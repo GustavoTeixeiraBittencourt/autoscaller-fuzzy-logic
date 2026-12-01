@@ -218,3 +218,348 @@ PID "erraram para o lado seguro" mantendo mais instâncias ligadas o tempo
 todo. Esse trade-off explícito é o ponto de partida da extensão futura: o
 NSGA-II otimiza os parâmetros do fuzzy exatamente nesses dois eixos
 (violação de SLO vs. custo) em vez de eu ajustar os limiares à mão.
+
+## Extensão — Workloads reais (NASA-HTTP e WorldCup98)
+
+### Por que esses dois traces?
+
+São os traces reais usados no artigo replicado (referências [25] e [26]) e
+foram exigidos pela professora. Vêm do Internet Traffic Archive.
+`scripts/baixar_traces.py` lê o link na própria página de cada dataset. As
+páginas publicam URLs `ftp://`; o script usa o mesmo servidor e caminho por
+HTTPS e descompacta cada `.gz` até o fim para conferir a integridade. Os
+brutos ficam em `data/raw/` (fora do git).
+
+### Qual arquivo do WorldCup98 e por quê?
+
+**`wc_day78_2.gz`**: dia 78 = **12/07/1998, a final (Brasil × França)**,
+parte 2 de 2 do dia. A página lista a data de cada número de dia. Um
+arquivo guarda no máximo 7 milhões de requisições, então em dias
+movimentados o dia é partido em vários. O requisito era usar um único
+arquivo, e ele precisava cobrir 4 h contendo um jogo:
+
+| Candidato | O que cobre (horário de Paris) | Veredito |
+|---|---|---|
+| `wc_day77_1` (disputa de 3º lugar) | 00:00–21:10; atinge os 7 milhões no começo do jogo (21:00) | descartado: janela final quase plana, termina durante o jogo |
+| `wc_day78_1` (final, parte 1) | começa às 00:00; primeira parte do dia | descartado: o dia continua na parte 2, que contém o jogo (inspecionei só o trecho inicial, até 07:54) |
+| **`wc_day78_2`** (final, parte 2) | 17:43–23:59, 6.583.358 requisições | **escolhido**: pré-jogo, jogo (21:00) e pós-jogo |
+
+Os timestamps do arquivo são GMT; somo 2 h para o horário local, como a
+página manda. Descarto o primeiro e o último minuto porque, num pedaço de
+dia, eles podem estar incompletos.
+
+### Como leio os arquivos? O que é "linha malformada"?
+
+WC98: registros de 20 bytes big-endian, lidos de uma vez com
+`np.frombuffer` e um `dtype` estruturado, sem compilar as ferramentas em C.
+Se o tamanho não for múltiplo de 20, o código levanta erro (arquivo
+truncado). NASA: uma linha é válida se tiver host, horário entre
+colchetes, pedido entre aspas, status de 3 dígitos e bytes (ou `-`), com
+data existente. Em julho/1995 foram **1.891.714 requisições válidas e 1
+linha descartada**. Minutos sem requisição entram como zero.
+
+### Qual janela de 4 horas, e por quê?
+
+O artigo não informa dias nem janelas (a Fig. 4 só mostra ~4 h). Critério:
+**240 minutos centrados no minuto de maior número de requisições** do
+arquivo; se a janela passar da borda, é deslocada, mantendo 4 h. É um
+critério reprodutível e que não depende de olhar o resultado do
+controlador.
+
+| | NASA | WorldCup98 |
+|---|---|---|
+| Janela (horário local) | 13/07/1995 07:49–11:48 | 12/07/1998 20:00–23:59 |
+| Posição do pico | minuto 120 (centro) | minuto 175, 22:55 (a janela encostou no fim do dia) |
+| Original (req/min): mín / média / máx | 6 / 190,1 / 405 | 10.342 / 21.622,7 / 41.955 |
+
+A janela da NASA tem quedas bruscas de poucos minutos (até 6 req/min numa
+janela com média de 190). Estão no log original; não sei a causa e não as
+removi, para não editar o trace.
+
+Limitação do critério: o "maior minuto" é sensível a um pico isolado.
+
+### Como e por que escalei os traces?
+
+O simulador atende no máximo `n_max × capacidade = 10 × 10 = 100`
+requisições por passo. Escala **linear**, com um único fator por trace, para
+o pico da janela valer **90 req/passo**: exige até 9 das 10 instâncias
+(precisa escalar de verdade), com 10% de folga para existir capacidade que
+atenda o pico. Fator linear preserva a forma da curva.
+
+| | Fator | Escalada (req/passo): mín / média / máx |
+|---|---|---|
+| NASA | 0,22222222 (= 90/405) | 1,33 / 42,24 / 90 |
+| WorldCup98 | 0,00214516 (= 90/41955) | 22,19 / 46,38 / 90 |
+
+Consequência: os dois traces têm o mesmo pico depois da escala; o que os
+diferencia é a **forma** (a NASA é ruidosa, o WorldCup é suave).
+
+### `fila` e `tendencia` continuam dentro dos domínios fuzzy?
+
+Medido com o fuzzy manual:
+
+| | `tendencia` (domínio ±20) | `fila`/instância (domínio 0–50) |
+|---|---|---|
+| NASA | −11,80 a +12,18, nunca sai | máx 98,4; passa de 50 em 7 dos 240 passos (2,9%) |
+| WorldCup98 | −3,87 a +5,52, nunca sai | máx 15,1, nunca sai |
+
+Quando `fila` passa de 50, o controlador satura a entrada em 50 ("grande"
+com pertinência 1), comportamento já aceito no modo sintético (Fase 2). A
+faixa de `fila` vale para o controlador **manual**; com outros parâmetros a
+fila pode crescer muito mais e saturar. Já a `tendencia` depende só do
+trace. No WorldCup ela nunca passa de ±8, então os conjuntos
+"caindo"/"subindo" **manuais** atuam pouco nesse trace.
+
+## Extensão — Ambiente com trace
+
+### Por que as chegadas não têm ruído?
+
+No artigo, as chegadas são as requisições reais do trace. Somar Poisson
+poria aleatoriedade em cima de uma variabilidade que o dado real já tem.
+Por isso `chegadas(t)` é o valor escalado da série (pode ser fracionário;
+o modelo de fila é de fluxo). Existe `ruido_serie=True` (Poisson com média
+igual à série), **desligado por padrão**, caso se queira testar robustez;
+não é usado em nenhum resultado. Consequência: nos traces a avaliação é
+determinística, e a seed do NSGA-II só muda a **busca**.
+
+### Por que o resto do ambiente não mudou?
+
+`capacidade`, `n_min/n_max`, `n_inicial=3`, atraso de 3 passos (agora 3
+minutos) e `limite_slo=2.0` são os mesmos do modo sintético, para não
+ajustar o ambiente em função do resultado. `serie_chegadas=None` mantém o
+comportamento antigo; um teste de regressão compara com métricas medidas
+antes da mudança. `passos=None` passou a significar "tamanho da série" (ou
+500 no modo sintético).
+
+### Qual é a baseline (a "Tabela II")?
+
+Fuzzy manual (`VETOR_PADRAO`), 240 passos, trace escalado sem ruído:
+
+| Workload | Custo | Violação de SLO | Fila máxima | Mudanças de escala |
+|---|---|---|---|---|
+| NASA | 1214 | 12,08% (29 passos) | 234,4 | 95 |
+| WorldCup98 | 1309 | **0,00%** (0 passos) | 117,7 | 27 |
+
+### O que fazer com a baseline sem violação no WorldCup?
+
+É um fato do cenário atual, com impacto direto na comparação: `RPD_slo`
+divide pela violação da baseline, então **não está definido no WorldCup**
+(aparece como "—"), a soma `RPD_custo + RPD_slo` também não, e nesse trace
+o NSGA-II só pode melhorar o custo (a violação já é zero). A causa provável
+(hipótese) é a combinação de curva suave com um limite folgado: 2 passos =
+2 minutos de espera.
+
+Sensibilidade da baseline (violação em % dos passos; o custo não depende do
+limite):
+
+| Pico da escala | Trace | limite 2,0 | 1,0 | 0,5 | 0,1 | Custo |
+|---|---|---|---|---|---|---|
+| 90 | NASA | 12,08 | 17,92 | 21,67 | 29,58 | 1214 |
+| 95 | NASA | 12,92 | 17,50 | 22,92 | 39,58 | 1268 |
+| 100 | NASA | 11,67 | 18,33 | 26,67 | 42,92 | 1299 |
+| 90 | WC98 | 0,00 | 5,42 | 11,67 | 17,92 | 1309 |
+| 95 | WC98 | 0,00 | 2,92 | 9,17 | 13,75 | 1387 |
+| 100 | WC98 | 0,00 | 4,58 | 10,00 | 19,58 | 1466 |
+
+**Mantive 90 e 2,0.** Mudar o limite depois de ver o resultado é uma
+decisão de modelagem que precisa ser tomada e justificada conscientemente
+(antes das execuções completas), não um ajuste escondido.
+
+## Extensão — NSGA-II
+
+### Como o problema foi formulado?
+
+14 variáveis reais (o vetor de `params_to_controller`), com limites iguais
+aos domínios: CPU [0, 100], fila [0, 50], tendência [−20, 20], saída
+[−3, 3]. Dois objetivos a minimizar, `slo_violations` e `cost`, vindos de
+`avaliar()`. As 27 regras não mudam.
+
+### Por que usar `repair()` em vez de restrições?
+
+Crossover e mutação geram vetores com os pontos fora de ordem (p.ex. o pico
+de "baixa" acima do de "média"). A classe `RepairFuzzy` aplica `repair()`
+(ordena, recorta ao domínio, separa pontos coincidentes) à população
+inicial e aos filhos **antes** da avaliação, então o orçamento não é gasto
+com indivíduos inválidos. O artigo faz diferente: descarta o inválido e o
+substitui. Efeito colateral: o reparo por ordenação muda a distribuição da
+busca (vetores sorteados fora de ordem são permutados).
+
+Caso raro previsto: um conjunto de saída pode ficar tão estreito que some
+na grade de 201 pontos e o skfuzzy não consegue defuzzificar
+(`EmptyMembershipError`). Esse indivíduo recebe o pior valor nos dois
+objetivos (100% de violação, custo 10 × 240). No piloto: **0 casos em 1200
+avaliações**.
+
+### Quais os parâmetros e quanto tempo leva?
+
+| Parâmetro | Valor |
+|---|---|
+| População / gerações | 40 / 30 (1200 avaliações) |
+| Crossover | SBX, probabilidade 0,9, η = 15 |
+| Mutação | polinomial, η = 20, probabilidade 1/14 por variável |
+| Seleção e sobrevivência | padrão NSGA-II do pymoo 0.6.2 |
+| População inicial | uniforme aleatória nos limites + reparo (a baseline **não** é injetada) |
+| Paralelismo | 16 processos |
+
+Tempo medido (i9-13900HX, 24 núcleos / 32 threads, Windows, Python
+3.14.5): **uma avaliação de 240 passos leva ~2,2 s em série** (a primeira
+medição da sessão deu 3,8 s); o tempo é gasto na inferência passo a passo
+do controlador. Em série, 1200 avaliações levariam cerca de 44 min. Com 16
+processos, o tempo efetivo foi ~0,23 s por avaliação, e o **piloto levou
+281 s (4,7 min)**. Com 24 e 32 processos o ganho foi pequeno (0,22 e
+0,21 s). Isso fica na faixa de ~5–10 min por trace, então mantive 40 × 30.
+Paralelizar não muda o resultado (há um teste comparando serial e
+paralelo). Estimativa para amanhã: 10 execuções ≈ 50 min nesta máquina.
+
+Preferi paralelizar a reescrever a inferência em numpy: o controlador
+otimizado continua sendo exatamente o mesmo código da baseline.
+
+### Como escolho as três soluções? Qual é a "combinada"?
+
+- **Melhor em custo** e **melhor em SLO**: os extremos da frente (empate
+  decidido pelo outro objetivo).
+- **Combinada (ponto ideal)**: normalizo cada objetivo para [0, 1] pelo
+  mínimo e máximo **da própria frente** e escolho o ponto com menor
+  distância euclidiana até (0, 0). Não depende da baseline, então funciona
+  também quando o RPD de SLO não é definido.
+- **Combinada (critério do artigo)**: a seção V-B do artigo define a
+  "combined best" como a solução com o **menor valor da soma `RPD_cost` +
+  `RPD_slo`**, considerando os objetivos igualmente importantes (a Tabela
+  III tem a coluna `RPD_cost+slo`). Calculo também esse (`combinada_rpd`),
+  e as tabelas mostram os dois.
+
+Os dois podem discordar muito (ver o piloto). O ponto ideal é sensível aos
+extremos da frente: uma solução degenerada de custo baixíssimo estica o
+eixo do custo. No critério do artigo pesa mais o objetivo com maior
+variação percentual (no piloto, o SLO, que vai de −100% a várias centenas
+de %).
+
+### O que é o RPD?
+
+`RPD = (otimizado − baseline) / baseline × 100` (equações 4 e 5 do artigo).
+**Negativo = melhoria**, porque os dois objetivos são de minimizar. Com
+baseline zero é indefinido (NaN, mostrado como "—").
+
+### O que o piloto mostrou (NASA, seed 1)?
+
+1200 avaliações em 281 s; frente final com 40 soluções (a população toda é
+não dominada; algumas têm objetivos repetidos). Figura:
+`docs/pareto_nasa_seed1.png`.
+
+| Solução | Custo | RPD custo | Violação de SLO | RPD SLO | Soma |
+|---|---|---|---|---|---|
+| Baseline manual | 1214 | — | 12,08% | — | — |
+| Melhor em custo | 240 | −80,23% | 99,17% | +720,69% | +640,46 |
+| Melhor em SLO | 1235 | +1,73% | 0,00% | −100,00% | −98,27 |
+| Combinada (ponto ideal) | 1035 | −14,74% | 20,42% | +68,97% | +54,22 |
+| Combinada (artigo) | 1235 | +1,73% | 0,00% | −100,00% | −98,27 |
+
+Há soluções na frente que **dominam** a baseline (melhores nos dois
+objetivos), por exemplo custo 1111 com 2,92% de violação (−8,5% de custo e
+−75,9% de violação). Nenhuma das soluções "de tabela" mostra isso: a
+"melhor em custo" é degenerada (240 = uma instância por passo na média,
+viola em quase todo passo), a do ponto ideal piora o SLO em relação à
+baseline, e a do artigo coincide com a melhor em SLO, que custa um pouco
+mais que a baseline. É **uma seed só**: valida o pipeline, não é resultado
+final.
+
+### Perguntas prováveis na apresentação (extensão)
+
+**P: Otimizar e avaliar no mesmo trace não é sobreajuste?**
+R: É uma limitação. Os parâmetros são ajustados e medidos na mesma janela
+de 4 h (o artigo também reporta o resultado do GA por cenário). Não posso
+afirmar que as soluções generalizam para outro dia; testar a solução de um
+trace no outro seria um próximo passo.
+
+**P: Se a avaliação é determinística, para que 5 seeds?**
+R: O NSGA-II é estocástico (população inicial, crossover, mutação). As
+seeds medem a variabilidade do **algoritmo de busca**, não do ambiente.
+
+**P: Por que não comparar os números com os do artigo?**
+R: Simulador, arquitetura do controlador, métrica de SLO, unidade de custo
+e escala são diferentes. Comparo o **método** e o sentido do resultado
+(RPD contra a minha própria baseline).
+
+## Divergências em relação ao artigo
+
+Ullah, Li, Hussain e Shen (IEEE SSCI 2016).
+
+### O ambiente é o mesmo?
+
+Não. O artigo usa **CloudSim** (Java) com jFuzzyLogic e jMetal; aqui é um
+**simulador próprio** em Python (fila de fluxo, passo de 1 minuto,
+capacidade fixa de 10 por instância, atraso de provisionamento de 3
+passos), com scikit-fuzzy e pymoo. Não há jobs individuais nem VMs
+simuladas. O custo daqui é a soma de instâncias por passo
+(instância·minuto); o do artigo é em "$", calculado pelo tempo de uso das
+VMs. Valores absolutos não são comparáveis.
+
+### A arquitetura do fuzzy é a mesma?
+
+Não. No artigo o fuzzy é um **supervisor com 13 regras**: entradas
+Workload, ResponseTime e ControlError; a saída escolhe entre não escalar ou
+um de três controladores integrais (Lazy, Moderate, Aggressive, com ganhos
+fixos), e o controlador escolhido calcula o número de VMs. No meu projeto o
+fuzzy **decide diretamente o Δ de instâncias** (27 regras; entradas CPU,
+fila/instância e tendência). Nos dois casos, a otimização não mexe nas
+regras.
+
+### O cromossomo é o mesmo?
+
+Não. Artigo: **64 bits** em codificação binária, com 17 parâmetros de
+pertinência mais o **operador de defuzzificação** (4 opções), faixas de
+busca por parâmetro (Tabela I) e inválidos descartados e substituídos.
+Aqui: **14 genes reais**, limites = domínio inteiro de cada variável,
+inválidos reparados, **centroide fixo**. SBX e mutação polinomial são os
+operadores usuais para codificação real.
+
+### A métrica de SLO é equivalente?
+
+Em intenção sim, em definição não. Artigo: cada requisição é um job com
+tempo de serviço sorteado entre **10 e 500 ms**; há violação quando a
+execução do job passa de **1 s**, e a métrica é o **número de violações**.
+Aqui: há violação num passo quando a **espera estimada**
+`q / (n × capacidade)` passa de **2 passos (2 min)**, e a métrica é a
+**fração de passos** em violação.
+
+- **Equivalência:** nos dois, viola-se quando a demanda fica tempo demais
+  sem ser atendida; em geral, mais capacidade na hora certa reduz violação
+  e aumenta custo.
+- **Diferenças:** (1) a unidade é o minuto, não o job; (2) um passo com 90
+  requisições pesa o mesmo que um com 2; (3) o limite é muito mais folgado
+  (2 min contra 1 s); (4) não há tempo de serviço aleatório; (5) a
+  granularidade é grossa: com 240 passos, o menor degrau é 0,42%. Usar
+  contagem ou fração não afeta o RPD numa mesma janela; a falta de
+  ponderação por requisição afeta.
+
+### O NSGA-II é o mesmo?
+
+Não. O artigo acrescenta ao NSGA-II **tamanho de população adaptativo**
+(cresce 10% ou 15% e encolhe 5%) e **probabilidade de crossover
+adaptativa** (método de Srinivas e Patnaik). Aqui é o **NSGA-II padrão** do
+pymoo, com população e probabilidades fixas. Não encontrei no artigo o
+tamanho inicial da população, o número de gerações, o critério de parada nem
+o número de execuções; usei 40 × 30 (orçamento de tempo) e 5 seeds.
+
+### Os traces são os mesmos?
+
+As fontes são as mesmas, mas o artigo **não informa dias, janelas,
+agregação nem escala**. Critérios meus: log de julho (NASA) e um arquivo do
+dia da final (WC98), requisições por minuto, janela de 4 h no maior pico,
+escala linear para pico de 90.
+
+Um ponto que **não consigo reproduzir**: a Fig. 4(b) mostra a NASA entre
+cerca de **15 e 40 mil requisições por minuto**. No log público de
+julho/1995, o maior minuto tem **405** requisições. E 15 mil por minuto
+durante 4 h dariam 3,6 milhões de requisições, mais que o mês inteiro (1,89
+milhão). Logo, a figura do artigo não mostra a contagem bruta desse log
+para esse eixo; pode haver uma transformação não descrita (hipótese). A
+minha `docs/fig4_workloads.png` usa os **valores originais**, então o
+painel da NASA vai até ~0,4 (×1000). No WorldCup a ordem de grandeza é
+compatível (pico meu: 42 mil; figura do artigo: perto de 60 mil), mas a
+forma da curva é diferente.
+
+### E o workload "Dualphase"?
+
+O artigo não publica a fonte (na Tabela II aparece "DualAuck"). **Fica de
+fora**; é uma limitação desta replicação.

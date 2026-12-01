@@ -154,3 +154,36 @@ Cada entrada abaixo segue o formato:
     - Checklist de "Status do desenvolvimento" atualizado (fases 5–7
     marcadas).
     - Nova seção "Painel interno do fuzzy (bônus)" com imagem embutida.
+
+---
+
+## 2026-12-01 — Extensão: workloads reais + NSGA-II
+
+- **Data:** 2026-12-01
+- **Fase:** Extensão de metaheurísticas (replicação do método de Ullah et
+  al., IEEE SSCI 2016). Ferramenta: Claude Code, modelo Claude Sonnet 5.5
+  (claude-sonnet-5-5).
+- **O que a IA gerou/revisou:**
+  - Leitura do artigo e das páginas dos dois traces.
+  - `docs/SPEC.md`, seção 8. **Ordem não seguida:** o pedido era escrever o
+    SPEC antes de codar, mas a IA começou a implementação (a partir dos
+    requisitos do pedido) e só depois escreveu a seção.
+  - `scripts/baixar_traces.py`, `scripts/preparar_workloads.py`,
+    `src/workloads.py`, `data/nasa_4h.csv`, `data/wc98_4h.csv`,
+    `docs/fig4_workloads.png`; escolha do arquivo do WorldCup98.
+  - Série externa de chegadas em `environment.py`; `passos=None` em
+    `simulation.py` e `metrics.py`.
+  - `src/otimizacao.py` (NSGA-II com pymoo, reparo, paralelismo, extração
+    de soluções, RPD, gráfico) e `scripts/rodar_experimentos.py`.
+  - Testes novos em `tests/`; `conftest.py` passou a usar o backend Agg do
+    matplotlib (2 testes antigos falhavam antes de qualquer mudança porque o
+    Tcl/Tk do Python 3.14 local está quebrado). Dependências instaladas no
+    `.venv`, que estava vazio.
+  - Baseline nos dois traces, sensibilidade ao limite de SLO e à escala, e
+    piloto do NSGA-II (NASA, seed 1).
+  - `docs/DECISOES.md`, incluindo as divergências. A IA apontou que o artigo
+    **define** o critério da solução combinada (seção V-B), ao contrário do
+    que o pedido supunha, e que os valores da NASA na Fig. 4(b) não batem
+    com o log público.
+- **O que eu validei ou alterei:**
+  - (preencher após revisão)
