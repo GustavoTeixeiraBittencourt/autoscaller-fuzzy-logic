@@ -191,5 +191,10 @@ Cada entrada abaixo segue o formato:
   - O novo piloto quebrou com `KeyError` por um bug da IA: a exceção do
     skfuzzy capturada era a errada, e o teste com falha simulada não
     detectava isso. Corrigido, com teste usando o vetor real.
+  - A pedido do autor, o commit único foi dividido em vários, sem linha de
+    coautoria.
+  - A IA iniciou e acompanhou a rodada completa (2 traces × 5 seeds), criou
+    `scripts/plotar_consolidado.py` com testes, reuniu os resultados em
+    `docs/resultados/` e escreveu a análise no `DECISOES.md`.
 - **O que eu validei ou alterei:**
   - (preencher após revisão)

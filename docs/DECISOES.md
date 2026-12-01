@@ -430,12 +430,13 @@ piloto levou 281 s (4,7 min)**. Com 24 e 32 processos o ganho foi pequeno
 40 × 30. Paralelizar não muda o resultado (há um teste comparando serial e
 paralelo).
 
-**Atenção:** o segundo piloto (limite 1,0), com os mesmos parâmetros, levou
-**885 s (14,8 min)**, cerca de 3 vezes mais. No mesmo período, uma
-avaliação isolada da baseline variou de 1,8 a 10,4 s. Não identifiquei a
-causa (não havia processos Python sobrando; variação de frequência ou de
-núcleo do processador é só uma hipótese). Para as 10 execuções completas,
-a estimativa vai de ~50 min a ~2,5 h.
+**Variação de tempo:** o segundo piloto (limite 1,0) levou **885 s (14,8
+min)**. No mesmo período, uma avaliação isolada da baseline variou de 1,8 a
+10,4 s. Na rodada final, a mesma seed 1 deu **uma frente idêntica** em 311
+s. Como o cálculo foi o mesmo, a lentidão veio da máquina ou do ambiente, e
+não da busca; a causa específica não foi identificada. Nas execuções
+finais, cada uma levou de **305 a 311 s**, e as 10 terminaram em cerca de
+51 min.
 
 Preferi paralelizar a reescrever a inferência em numpy: o controlador
 otimizado continua sendo exatamente o mesmo código da baseline.
@@ -490,6 +491,43 @@ pipeline, não é resultado final.
 Para registro, o primeiro piloto (limite 2,0) teve outra frente: a melhor
 em SLO chegava a 0% com custo 1235. Os dois pilotos não são comparáveis,
 porque o objetivo de SLO mudou.
+
+### O que as execuções finais mostraram (5 seeds por trace)?
+
+Rodada de 01/12/2026, código do commit `3e80969`, i9-13900HX, Python
+3.14.5 (versões em `docs/resultados/ambiente.txt`). Tabelas completas
+(média ± desvio, melhor e pior) em `docs/resultados/tabelas.md`; frentes em
+`docs/resultados/pareto_consolidado.png`. 12.000 avaliações, **3
+penalizadas**.
+
+| Trace (baseline) | Solução | Custo (média ± desvio) | RPD custo | Violação de SLO | RPD SLO |
+|---|---|---|---|---|---|
+| NASA (1214; 17,92%) | Combinada (artigo) | 1317 ± 59 | +8,50% | 2,50% ± 1,93 | −86,05% |
+| | Combinada (ponto ideal) | 1103 ± 7 | −9,11% | 16,17% ± 4,19 | −9,77% |
+| | Melhor em SLO | 1759 ± 104 | +44,86% | 0,00% | −100% |
+| | Melhor em custo | 287 ± 106 | −76,34% | 99,58% | +455,81% |
+| WC98 (1309; 5,42%) | Combinada (artigo) = melhor em SLO | 1222 ± 18 | −6,63% | 0,00% | −100% |
+| | Combinada (ponto ideal) | 1141 ± 5 | −12,85% | 11,58% ± 1,36 | +113,85% |
+| | Melhor em custo | 240 ± 0 | −81,67% | 99,58% | +1738,46% |
+
+- **Nos dois traces, todas as seeds acharam soluções que dominam a
+  baseline** (NASA: 4 a 8 por frente; WC98: 5 a 9).
+- **Sem piorar o SLO**, o menor custo de cada seed ficou entre −4,3% e
+  −10,0% na NASA e entre −10,2% e −11,4% no WC98.
+- **WC98:** o resultado mais forte. Nas 5 seeds, a combinada do artigo
+  zera a violação **e** reduz o custo.
+- **NASA:** há uma troca. A combinada do artigo reduz muito a violação, mas
+  custa mais que a baseline nas 5 seeds, ou seja, **não a domina**. Sem
+  aumentar o custo, a menor violação de cada seed ficou entre 4,58% e
+  9,58%.
+- **Ponto ideal:** no WC98 piora o SLO nas 5 seeds; na NASA piora em 2 das
+  5 (seeds 1 e 2).
+- **Melhor em custo** é degenerada nos dois traces (viola em quase todo
+  passo).
+
+Ressalvas: são só 5 seeds; a otimização e a avaliação usam a mesma janela;
+no WC98 a base do RPD de SLO tem só 13 passos; "melhor" e "pior" por métrica
+podem vir de execuções diferentes.
 
 ### Perguntas prováveis na apresentação (extensão)
 
