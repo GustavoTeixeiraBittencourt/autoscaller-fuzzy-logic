@@ -18,6 +18,9 @@ import numpy as np
 from environment import Ambiente, ConfigAmbiente, EstadoAmbiente
 
 
+PASSOS_PADRAO = 500
+
+
 class Controlador(Protocol):
     def decidir(self, observacao: dict) -> int: ...
 
@@ -30,12 +33,23 @@ class ResultadoSimulacao:
         return np.array([getattr(estado, campo) for estado in self.estados])
 
 
+def resolver_passos(config: Optional[ConfigAmbiente], passos: Optional[int]) -> int:
+    """`passos=None` significa: o tamanho da série de chegadas, se houver
+    uma, ou `PASSOS_PADRAO` no modo sintético."""
+    if passos is not None:
+        return passos
+    if config is not None and config.serie_chegadas is not None:
+        return len(config.serie_chegadas)
+    return PASSOS_PADRAO
+
+
 def simular(
     controlador: Controlador,
     config: Optional[ConfigAmbiente] = None,
     seed: int = 0,
-    passos: int = 500,
+    passos: Optional[int] = None,
 ) -> ResultadoSimulacao:
+    passos = resolver_passos(config, passos)
     ambiente = Ambiente(config=config, seed=seed)
     estados = []
     for _ in range(passos):
@@ -49,7 +63,7 @@ def avaliar(
     controlador: Controlador,
     config: Optional[ConfigAmbiente] = None,
     seed: int = 0,
-    passos: int = 500,
+    passos: Optional[int] = None,
 ) -> dict:
     """Roda a simulação em modo headless e devolve as métricas básicas.
 

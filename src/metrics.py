@@ -53,7 +53,7 @@ def tabela_comparativa(
     controladores: dict[str, Controlador],
     config: Optional[ConfigAmbiente] = None,
     seed: int = 0,
-    passos: int = 500,
+    passos: Optional[int] = None,
 ) -> dict[str, dict]:
     """Roda cada controlador no mesmo cenário/seed e devolve
     ``{nome_controlador: métricas}``."""

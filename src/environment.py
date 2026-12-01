@@ -15,7 +15,7 @@ o estado realmente processado nesse passo usam o mesmo valor de
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 import numpy as np
@@ -42,6 +42,12 @@ class ConfigAmbiente:
     pico_inicio: Optional[int] = None
     pico_duracao: int = 0
     pico_amplitude: float = 0.0
+
+    # série de chegadas externa (1 passo = 1 posição), p.ex. um trace real.
+    # Quando presente, substitui senoide + Poisson + pico (SPEC, seção 8).
+    # compare=False: comparar arrays com == quebraria o __eq__ do dataclass.
+    serie_chegadas: Optional[np.ndarray] = field(default=None, compare=False)
+    ruido_serie: bool = False  # True = Poisson em torno do valor da série
 
 
 @dataclass
@@ -84,6 +90,16 @@ class Ambiente:
             media += cfg.pico_amplitude
         return max(media, 0.0)
 
+    def _sortear_chegadas(self, t: int) -> float:
+        serie = self.cfg.serie_chegadas
+        if serie is None:
+            return self.rng.poisson(self._media_chegadas(t))
+        if t >= len(serie):
+            raise IndexError(f"passo t={t} além do fim da série de chegadas ({len(serie)} passos)")
+        if self.cfg.ruido_serie:
+            return self.rng.poisson(serie[t])
+        return float(serie[t])
+
     def _atualizar_tendencia(self, chegadas: float) -> float:
         ema_anterior = self._ema_chegadas if self._ema_chegadas is not None else chegadas
         ema_novo = ALPHA_TENDENCIA * chegadas + (1 - ALPHA_TENDENCIA) * ema_anterior
@@ -94,7 +110,7 @@ class Ambiente:
         """Calcula e devolve a observação (cpu, fila, tendencia) do passo
         atual, para o controlador decidir. Sorteia `chegadas(t)` uma única
         vez por passo — o valor é reaproveitado por `avancar`."""
-        chegadas = self.rng.poisson(self._media_chegadas(self.t))
+        chegadas = self._sortear_chegadas(self.t)
         atendidas = min(self.q + chegadas, self.n * self.cfg.capacidade)
         cpu = min(100.0, 100.0 * atendidas / (self.n * self.cfg.capacidade))
         tendencia = self._atualizar_tendencia(chegadas)
