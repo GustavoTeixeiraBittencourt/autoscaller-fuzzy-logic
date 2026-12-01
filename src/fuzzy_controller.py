@@ -215,7 +215,9 @@ class ControladorFuzzy:
         self.cpu, self.fila, self.tendencia, self.delta = _construir_variaveis(self.vetor)
         self.regras = _construir_regras(self.cpu, self.fila, self.tendencia, self.delta)
         self.sistema = ctrl.ControlSystem(self.regras)
-        self._sim = ctrl.ControlSystemSimulation(self.sistema)
+        # lenient=False: se a saída não puder ser defuzzificada, levanta
+        # EmptyMembershipError (o padrão omite a saída sem avisar)
+        self._sim = ctrl.ControlSystemSimulation(self.sistema, lenient=False)
 
     def decidir_continuo(self, observacao: dict) -> float:
         self._sim.input["cpu"] = float(np.clip(observacao["cpu"], *DOMINIO_CPU))

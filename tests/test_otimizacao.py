@@ -4,11 +4,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
-from skfuzzy.defuzzify.exceptions import EmptyMembershipError
+from skfuzzy.control.exceptions import EmptyMembershipError
 
-import otimizacao
 from environment import ConfigAmbiente
-from fuzzy_controller import VETOR_PADRAO, controlador_padrao, repair, validar
+from fuzzy_controller import VETOR_PADRAO, controlador_padrao, params_to_controller, repair, validar
 from otimizacao import (
     LIMITE_INFERIOR,
     LIMITE_SUPERIOR,
@@ -51,12 +50,25 @@ def test_problema_devolve_os_objetivos_de_avaliar():
     np.testing.assert_allclose(F[0], [metricas["slo_violations"], metricas["cost"]])
 
 
-def test_controlador_que_nao_defuzzifica_recebe_penalidade(monkeypatch):
-    def falhar(*args, **kwargs):
-        raise EmptyMembershipError()
+# indivíduo real gerado pelo NSGA-II: o conjunto de saída "adicionar"
+# (1.1187 a 1.1318) cabe entre dois pontos da grade e some
+VETOR_DEGENERADO = np.array(
+    [13.9835, 40.4211, 71.3604, 2.3383, 3.1269, 46.1744, 4.6162, 13.6272, 18.5701,
+     -1.3618, 0.1512, 1.1187, 1.1219, 1.1318]
+)
+# nesta entrada só dispara a regra que leva a "adicionar"
+OBSERVACAO_SEM_SAIDA = {"cpu": 100.0, "fila": 78.0, "tendencia": 0.476}
 
-    monkeypatch.setattr(otimizacao, "avaliar", falhar)
-    F = AutoscalerProblem(CONFIG_CURTA).evaluate(VETOR_PADRAO.reshape(1, -1))
+
+def test_controlador_degenerado_levanta_o_erro_do_skfuzzy():
+    with pytest.raises(EmptyMembershipError):
+        params_to_controller(VETOR_DEGENERADO).decidir(OBSERVACAO_SEM_SAIDA)
+
+
+def test_controlador_que_nao_defuzzifica_recebe_penalidade():
+    # carga alta e constante: a fila cresce e leva à entrada sem saída
+    config = ConfigAmbiente(serie_chegadas=np.full(20, 90.0))
+    F = AutoscalerProblem(config).evaluate(VETOR_DEGENERADO.reshape(1, -1))
     np.testing.assert_allclose(F[0], [1.0, 10 * 20])
 
 
