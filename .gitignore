@@ -14,6 +14,9 @@ __pycache__/
 outputs/*
 !outputs/.gitkeep
 
+# Traces brutos (baixados por scripts/baixar_traces.py)
+data/raw/
+
 # Editor / SO
 .vscode/
 .idea/
