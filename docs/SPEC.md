@@ -242,6 +242,11 @@ tabelas no formato Tabela II × Tabela III (média ± desvio padrão, melhor
 e pior) em CSV e Markdown em `outputs/`. Antes da entrega final só é
 executado um **piloto** (NASA, 1 seed).
 
+`scripts/plotar_consolidado.py`: um painel por workload ("Worldcup" e
+"Nasa") com as frentes de todas as seeds e a baseline, no espírito da Fig. 5
+do artigo. Os resultados da rodada final ficam versionados em
+`docs/resultados/`.
+
 ### 8.5 Critérios de aceite
 
 1. `pytest` passa (testes antigos e novos); o modo sintético reproduz as
