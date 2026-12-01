@@ -1,0 +1,45 @@
+## Fuzzy manual (equivalente à Tabela II do artigo)
+
+| Workload | Custo | SLO (% passos) | Fila máxima | Mudanças de escala |
+| --- | --- | --- | --- | --- |
+| Worldcup | 1309 | 5.42 | 117.7 | 27 |
+
+NSGA-II: trace=wc98 seed=1 pop=40 gerações=30
+  308 s, 1200 avaliações, 0 penalizadas, 40 soluções na frente
+NSGA-II: trace=wc98 seed=2 pop=40 gerações=30
+  305 s, 1200 avaliações, 1 penalizadas, 40 soluções na frente
+NSGA-II: trace=wc98 seed=3 pop=40 gerações=30
+  307 s, 1200 avaliações, 0 penalizadas, 40 soluções na frente
+NSGA-II: trace=wc98 seed=4 pop=40 gerações=30
+  306 s, 1200 avaliações, 1 penalizadas, 40 soluções na frente
+NSGA-II: trace=wc98 seed=5 pop=40 gerações=30
+  306 s, 1200 avaliações, 0 penalizadas, 40 soluções na frente
+## Média ± desvio padrão
+
+| Workload | Solução | n | Custo | RPD custo (%) | SLO (% passos) | RPD SLO (%) | RPD custo+SLO |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Worldcup | Melhor em custo | 5 | 240.00 ± 0.00 | -81.67 ± 0.00 | 99.58 ± 0.00 | 1738.46 ± 0.00 | 1656.80 ± 0.00 |
+| Worldcup | Melhor em SLO | 5 | 1222.20 ± 18.43 | -6.63 ± 1.41 | 0.00 ± 0.00 | -100.00 ± 0.00 | -106.63 ± 1.41 |
+| Worldcup | Combinada (ponto ideal) | 5 | 1140.80 ± 4.55 | -12.85 ± 0.35 | 11.58 ± 1.36 | 113.85 ± 25.16 | 101.00 ± 25.05 |
+| Worldcup | Combinada (menor soma de RPD, critério do artigo) | 5 | 1222.20 ± 18.43 | -6.63 ± 1.41 | 0.00 ± 0.00 | -100.00 ± 0.00 | -106.63 ± 1.41 |
+
+## Melhor execução (por métrica)
+
+| Workload | Solução | n | Custo | RPD custo (%) | SLO (% passos) | RPD SLO (%) | RPD custo+SLO |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Worldcup | Melhor em custo | 5 | 240.00 | -81.67 | 99.58 | 1738.46 | 1656.80 |
+| Worldcup | Melhor em SLO | 5 | 1197.00 | -8.56 | 0.00 | -100.00 | -108.56 |
+| Worldcup | Combinada (ponto ideal) | 5 | 1136.00 | -13.22 | 10.42 | 92.31 | 79.86 |
+| Worldcup | Combinada (menor soma de RPD, critério do artigo) | 5 | 1197.00 | -8.56 | 0.00 | -100.00 | -108.56 |
+
+## Pior execução (por métrica)
+
+| Workload | Solução | n | Custo | RPD custo (%) | SLO (% passos) | RPD SLO (%) | RPD custo+SLO |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Worldcup | Melhor em custo | 5 | 240.00 | -81.67 | 99.58 | 1738.46 | 1656.80 |
+| Worldcup | Melhor em SLO | 5 | 1244.00 | -4.97 | 0.00 | -100.00 | -104.97 |
+| Worldcup | Combinada (ponto ideal) | 5 | 1146.00 | -12.45 | 13.75 | 153.85 | 140.71 |
+| Worldcup | Combinada (menor soma de RPD, critério do artigo) | 5 | 1244.00 | -4.97 | 0.00 | -100.00 | -104.97 |
+
+RPD = (NSGA-II − manual) / manual × 100; negativo = melhoria. Em cada métrica, melhor = mínimo e pior = máximo entre as seeds (podem vir de execuções diferentes).
+
