@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from environment import ConfigAmbiente
 from workloads import (
     DTYPE_WC98,
     PICO_ALVO,
@@ -122,6 +123,8 @@ def test_config_para_trace_usa_a_coluna_escalada(tmp_path):
     config = config_para_trace("nasa", diretorio=tmp_path)
     np.testing.assert_allclose(config.serie_chegadas, [20, 40, 90])
     assert config.ruido_serie is False
+    assert config.limite_slo == 1.0
+    assert ConfigAmbiente().limite_slo == 2.0  # modo sintético não muda
 
 
 def test_config_para_trace_rejeita_nome_desconhecido():

@@ -36,6 +36,9 @@ TITULOS_TRACES = {"nasa": "Nasa", "wc98": "Worldcup"}
 JANELA_HORAS = 4
 # carga máxima atendível = n_max * capacidade = 100 req/passo
 PICO_ALVO = 90.0
+# espera máxima tolerada nos traces, em passos (= minutos); o modo sintético
+# continua com o padrão do ConfigAmbiente (ver DECISOES.md)
+LIMITE_SLO_TRACES = 1.0
 
 # registro binário do WorldCup98: 20 bytes, big-endian
 DTYPE_WC98 = np.dtype(
@@ -172,6 +175,7 @@ def ler_csv(nome: str, diretorio=DIR_DATA) -> pd.DataFrame:
 
 def config_para_trace(nome: str, diretorio=DIR_DATA) -> ConfigAmbiente:
     """ConfigAmbiente pronto para "nasa" ou "wc98": chegadas = trace
-    escalado, sem ruído; demais parâmetros iguais aos do modo sintético."""
+    escalado, sem ruído, e limite de SLO de ``LIMITE_SLO_TRACES``; demais
+    parâmetros iguais aos do modo sintético."""
     serie = ler_csv(nome, diretorio)["requisicoes_escaladas"].to_numpy(dtype=float)
-    return ConfigAmbiente(serie_chegadas=serie)
+    return ConfigAmbiente(serie_chegadas=serie, limite_slo=LIMITE_SLO_TRACES)
