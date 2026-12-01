@@ -206,7 +206,12 @@ exatamente como antes.
 - `simular`/`avaliar`/`tabela_comparativa`: `passos=None` significa o
   tamanho da série (ou 500 no modo sintético, como antes). Passar do fim
   da série é erro.
-- `config_para_trace("nasa" | "wc98") -> ConfigAmbiente`.
+- `config_para_trace("nasa" | "wc98") -> ConfigAmbiente`, com
+  `limite_slo = 1.0` (1 min). O modo sintético continua em 2.0. Decisão
+  tomada após medir que, com 2.0, a baseline não violava no WorldCup
+  (justificativa no `DECISOES.md`).
+- Um controlador que não consegue defuzzificar levanta
+  `EmptyMembershipError` (`lenient=False`), e o NSGA-II o penaliza.
 - Baseline: fuzzy manual (`VETOR_PADRAO`) medido com `avaliar()` nos dois
   traces (equivalente à Tabela II do artigo).
 

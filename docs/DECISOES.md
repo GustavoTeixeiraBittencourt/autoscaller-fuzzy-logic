@@ -324,12 +324,12 @@ determinística, e a seed do NSGA-II só muda a **busca**.
 
 ### Por que o resto do ambiente não mudou?
 
-`capacidade`, `n_min/n_max`, `n_inicial=3`, atraso de 3 passos (agora 3
-minutos) e `limite_slo=2.0` são os mesmos do modo sintético, para não
-ajustar o ambiente em função do resultado. `serie_chegadas=None` mantém o
-comportamento antigo; um teste de regressão compara com métricas medidas
-antes da mudança. `passos=None` passou a significar "tamanho da série" (ou
-500 no modo sintético).
+`capacidade`, `n_min/n_max`, `n_inicial=3` e atraso de 3 passos (agora 3
+minutos) são os mesmos do modo sintético. A única exceção é o limite de
+SLO: **1,0 passo nos traces** (ver abaixo) e 2,0 no modo sintético.
+`serie_chegadas=None` mantém o comportamento antigo; um teste de regressão
+compara com métricas medidas antes da mudança. `passos=None` passou a
+significar "tamanho da série" (ou 500 no modo sintético).
 
 ### Qual é a baseline (a "Tabela II")?
 
@@ -337,17 +337,28 @@ Fuzzy manual (`VETOR_PADRAO`), 240 passos, trace escalado sem ruído:
 
 | Workload | Custo | Violação de SLO | Fila máxima | Mudanças de escala |
 |---|---|---|---|---|
-| NASA | 1214 | 12,08% (29 passos) | 234,4 | 95 |
-| WorldCup98 | 1309 | **0,00%** (0 passos) | 117,7 | 27 |
+| NASA | 1214 | 17,92% (43 passos) | 234,4 | 95 |
+| WorldCup98 | 1309 | 5,42% (13 passos) | 117,7 | 27 |
 
-### O que fazer com a baseline sem violação no WorldCup?
+### Por que o limite de SLO é 1 minuto nos traces?
 
-É um fato do cenário atual, com impacto direto na comparação: `RPD_slo`
-divide pela violação da baseline, então **não está definido no WorldCup**
-(aparece como "—"), a soma `RPD_custo + RPD_slo` também não, e nesse trace
-o NSGA-II só pode melhorar o custo (a violação já é zero). A causa provável
-(hipótese) é a combinação de curva suave com um limite folgado: 2 passos =
-2 minutos de espera.
+A primeira medição usou o limite do modo sintético, 2 passos (2 min). Com
+ele o fuzzy manual **não violava nenhum passo no WorldCup**. Como
+`RPD_slo` divide pela violação da baseline, ele ficava indefinido, assim
+como a soma `RPD_custo + RPD_slo` (a "combinada" do artigo). Nenhuma
+solução poderia melhorar o SLO nesse trace. A causa provável (hipótese) é a
+curva suave combinada com um limite folgado.
+
+**Decisão: 1,0 passo (1 min) nos dois traces; o modo sintético continua em
+2,0.** É preciso dizer com clareza: **a escolha foi feita depois de ver a
+sensibilidade da baseline** (tabela abaixo). Não há um critério técnico que
+prefira 1,0 a 0,5; 1,0 é a menor mudança, entre os valores testados, que
+produz violação no WorldCup. O fuzzy manual não usa o limite para decidir,
+então comportamento e custo da baseline não mudam, só a contagem de
+violações. O NSGA-II, que usa a violação como objetivo, pode achar soluções
+diferentes. Ressalva no WorldCup: a base do RPD são só 13 passos, e um
+passo a mais ou a menos muda o `RPD_slo` em cerca de 7,7 pontos. Por isso o
+valor absoluto aparece sempre ao lado do RPD.
 
 Sensibilidade da baseline (violação em % dos passos; o custo não depende do
 limite):
@@ -361,9 +372,8 @@ limite):
 | 95 | WC98 | 0,00 | 2,92 | 9,17 | 13,75 | 1387 |
 | 100 | WC98 | 0,00 | 4,58 | 10,00 | 19,58 | 1466 |
 
-**Mantive 90 e 2,0.** Mudar o limite depois de ver o resultado é uma
-decisão de modelagem que precisa ser tomada e justificada conscientemente
-(antes das execuções completas), não um ajuste escondido.
+O pico da escala continua em 90: mudar só a escala, até 100, não gerava
+violação no WorldCup com o limite 2,0.
 
 ## Extensão — NSGA-II
 
@@ -384,11 +394,20 @@ com indivíduos inválidos. O artigo faz diferente: descarta o inválido e o
 substitui. Efeito colateral: o reparo por ordenação muda a distribuição da
 busca (vetores sorteados fora de ordem são permutados).
 
-Caso raro previsto: um conjunto de saída pode ficar tão estreito que some
-na grade de 201 pontos e o skfuzzy não consegue defuzzificar
-(`EmptyMembershipError`). Esse indivíduo recebe o pior valor nos dois
-objetivos (100% de violação, custo 10 × 240). No piloto: **0 casos em 1200
-avaliações**.
+Caso raro: um conjunto de saída pode ficar tão estreito que some na grade
+de 201 pontos. Se só dispararem regras que apontam para ele, o skfuzzy não
+consegue defuzzificar (`EmptyMembershipError`). Esse indivíduo recebe o
+pior valor nos dois objetivos (100% de violação, custo 10 × 240). No piloto
+atual: **1 caso em 1200 avaliações**.
+
+Esse caso revelou um bug na primeira versão: o skfuzzy, por padrão
+(`lenient=True`), **omite a saída sem avisar** e o programa quebrava com
+`KeyError`; além disso, o código capturava a classe de exceção errada (a de
+`skfuzzy.defuzzify`, não a de `skfuzzy.control`). O teste usava uma falha
+simulada com a mesma classe errada e por isso passava. Correção:
+`lenient=False` no controlador e a exceção certa; o teste agora usa o vetor
+real que falhou. Os controladores que defuzzificam normalmente não são
+afetados.
 
 ### Quais os parâmetros e quanto tempo leva?
 
@@ -405,11 +424,18 @@ Tempo medido (i9-13900HX, 24 núcleos / 32 threads, Windows, Python
 3.14.5): **uma avaliação de 240 passos leva ~2,2 s em série** (a primeira
 medição da sessão deu 3,8 s); o tempo é gasto na inferência passo a passo
 do controlador. Em série, 1200 avaliações levariam cerca de 44 min. Com 16
-processos, o tempo efetivo foi ~0,23 s por avaliação, e o **piloto levou
-281 s (4,7 min)**. Com 24 e 32 processos o ganho foi pequeno (0,22 e
-0,21 s). Isso fica na faixa de ~5–10 min por trace, então mantive 40 × 30.
-Paralelizar não muda o resultado (há um teste comparando serial e
-paralelo). Estimativa para amanhã: 10 execuções ≈ 50 min nesta máquina.
+processos, o tempo efetivo foi ~0,23 s por avaliação, e o **primeiro
+piloto levou 281 s (4,7 min)**. Com 24 e 32 processos o ganho foi pequeno
+(0,22 e 0,21 s). Isso cabia na faixa de ~5–10 min por trace, então mantive
+40 × 30. Paralelizar não muda o resultado (há um teste comparando serial e
+paralelo).
+
+**Atenção:** o segundo piloto (limite 1,0), com os mesmos parâmetros, levou
+**885 s (14,8 min)**, cerca de 3 vezes mais. No mesmo período, uma
+avaliação isolada da baseline variou de 1,8 a 10,4 s. Não identifiquei a
+causa (não havia processos Python sobrando; variação de frequência ou de
+núcleo do processador é só uma hipótese). Para as 10 execuções completas,
+a estimativa vai de ~50 min a ~2,5 h.
 
 Preferi paralelizar a reescrever a inferência em numpy: o controlador
 otimizado continua sendo exatamente o mesmo código da baseline.
@@ -428,11 +454,10 @@ otimizado continua sendo exatamente o mesmo código da baseline.
   III tem a coluna `RPD_cost+slo`). Calculo também esse (`combinada_rpd`),
   e as tabelas mostram os dois.
 
-Os dois podem discordar muito (ver o piloto). O ponto ideal é sensível aos
-extremos da frente: uma solução degenerada de custo baixíssimo estica o
+Os dois podem discordar bastante (ver o piloto). O ponto ideal é sensível
+aos extremos da frente: uma solução degenerada de custo baixíssimo estica o
 eixo do custo. No critério do artigo pesa mais o objetivo com maior
-variação percentual (no piloto, o SLO, que vai de −100% a várias centenas
-de %).
+variação percentual (no piloto, o SLO, que vai de −100% a centenas de %).
 
 ### O que é o RPD?
 
@@ -442,26 +467,29 @@ baseline zero é indefinido (NaN, mostrado como "—").
 
 ### O que o piloto mostrou (NASA, seed 1)?
 
-1200 avaliações em 281 s; frente final com 40 soluções (a população toda é
-não dominada; algumas têm objetivos repetidos). Figura:
-`docs/pareto_nasa_seed1.png`.
+Com o limite de 1,0: 1200 avaliações em 885 s, 1 penalizada, frente final
+com 40 soluções. Figura: `docs/pareto_nasa_seed1.png`.
 
 | Solução | Custo | RPD custo | Violação de SLO | RPD SLO | Soma |
 |---|---|---|---|---|---|
-| Baseline manual | 1214 | — | 12,08% | — | — |
-| Melhor em custo | 240 | −80,23% | 99,17% | +720,69% | +640,46 |
-| Melhor em SLO | 1235 | +1,73% | 0,00% | −100,00% | −98,27 |
-| Combinada (ponto ideal) | 1035 | −14,74% | 20,42% | +68,97% | +54,22 |
-| Combinada (artigo) | 1235 | +1,73% | 0,00% | −100,00% | −98,27 |
+| Baseline manual | 1214 | — | 17,92% | — | — |
+| Melhor em custo | 240 | −80,23% | 99,58% | +455,81% | +375,58 |
+| Melhor em SLO | 1735 | +42,92% | 0,00% | −100,00% | −57,08 |
+| Combinada (ponto ideal) | 1114 | −8,24% | 21,25% | +18,60% | +10,37 |
+| Combinada (artigo) | 1290 | +6,26% | 2,50% | −86,05% | −79,79 |
 
-Há soluções na frente que **dominam** a baseline (melhores nos dois
-objetivos), por exemplo custo 1111 com 2,92% de violação (−8,5% de custo e
-−75,9% de violação). Nenhuma das soluções "de tabela" mostra isso: a
-"melhor em custo" é degenerada (240 = uma instância por passo na média,
-viola em quase todo passo), a do ponto ideal piora o SLO em relação à
-baseline, e a do artigo coincide com a melhor em SLO, que custa um pouco
-mais que a baseline. É **uma seed só**: valida o pipeline, não é resultado
-final.
+Seis soluções da frente **dominam** a baseline (melhores nos dois
+objetivos). Exemplos: custo 1205 com 7,92% de violação (−0,7% de custo e
+−55,8% de violação) e custo 1162 com 16,25% (−4,3% e −9,3%). **Nenhuma das
+soluções "de tabela" é uma delas:** a "melhor em custo" é degenerada (240 =
+uma instância por passo na média, viola em quase todo passo); zerar a
+violação custa 43% a mais; a do ponto ideal piora o SLO; e a do artigo
+reduz muito a violação, mas custa 6% a mais. É **uma seed só**: valida o
+pipeline, não é resultado final.
+
+Para registro, o primeiro piloto (limite 2,0) teve outra frente: a melhor
+em SLO chegava a 0% com custo 1235. Os dois pilotos não são comparáveis,
+porque o objetivo de SLO mudou.
 
 ### Perguntas prováveis na apresentação (extensão)
 
@@ -519,15 +547,15 @@ Em intenção sim, em definição não. Artigo: cada requisição é um job com
 tempo de serviço sorteado entre **10 e 500 ms**; há violação quando a
 execução do job passa de **1 s**, e a métrica é o **número de violações**.
 Aqui: há violação num passo quando a **espera estimada**
-`q / (n × capacidade)` passa de **2 passos (2 min)**, e a métrica é a
-**fração de passos** em violação.
+`q / (n × capacidade)` passa de **1 passo (1 min)** nos traces (2 passos no
+modo sintético), e a métrica é a **fração de passos** em violação.
 
 - **Equivalência:** nos dois, viola-se quando a demanda fica tempo demais
   sem ser atendida; em geral, mais capacidade na hora certa reduz violação
   e aumenta custo.
 - **Diferenças:** (1) a unidade é o minuto, não o job; (2) um passo com 90
   requisições pesa o mesmo que um com 2; (3) o limite é muito mais folgado
-  (2 min contra 1 s); (4) não há tempo de serviço aleatório; (5) a
+  (1 min contra 1 s); (4) não há tempo de serviço aleatório; (5) a
   granularidade é grossa: com 240 passos, o menor degrau é 0,42%. Usar
   contagem ou fração não afeta o RPD numa mesma janela; a falta de
   ponderação por requisição afeta.

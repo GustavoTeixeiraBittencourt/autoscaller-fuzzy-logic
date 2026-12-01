@@ -185,5 +185,11 @@ Cada entrada abaixo segue o formato:
     **define** o critério da solução combinada (seção V-B), ao contrário do
     que o pedido supunha, e que os valores da NASA na Fig. 4(b) não batem
     com o log público.
+  - Mais tarde no mesmo dia: limite de SLO dos traces mudado de 2,0 para
+    1,0 min (decisão do autor, a partir da recomendação e da análise de
+    sensibilidade da IA), baseline e piloto refeitos.
+  - O novo piloto quebrou com `KeyError` por um bug da IA: a exceção do
+    skfuzzy capturada era a errada, e o teste com falha simulada não
+    detectava isso. Corrigido, com teste usando o vetor real.
 - **O que eu validei ou alterei:**
   - (preencher após revisão)
