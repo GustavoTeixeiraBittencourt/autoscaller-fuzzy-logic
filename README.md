@@ -24,6 +24,15 @@
   - [2.3 Painel interno do fuzzy (bônus)](#23-painel-interno-do-fuzzy-bônus)
   - [2.4 Status do desenvolvimento](#24-status-do-desenvolvimento)
   - [2.5 Uso de IA generativa](#25-uso-de-ia-generativa)
+- [Parte 3 — Extensão: workloads reais + NSGA-II](#parte-3--extensão-workloads-reais--nsga-ii)
+  - [3.1 Objetivo e relação com o artigo](#31-objetivo-e-relação-com-o-artigo)
+  - [3.2 Workloads](#32-workloads)
+  - [3.3 Ambiente com trace e baseline](#33-ambiente-com-trace-e-baseline)
+  - [3.4 NSGA-II](#34-nsga-ii)
+  - [3.5 Como reproduzir](#35-como-reproduzir)
+  - [3.6 Resultados](#36-resultados)
+  - [3.7 Divergências em relação ao artigo](#37-divergências-em-relação-ao-artigo)
+  - [3.8 Limitações da extensão](#38-limitações-da-extensão)
 
 ## Visão geral
 
@@ -415,3 +424,194 @@ pico (`cpu=90`, `fila=35`, `tendencia=14`, decide `+2`):
 Este projeto foi desenvolvido com apoio de IA generativa (Claude Code) em
 papel par de programação, além de estar testando o modo de implementação do Spec-Driven-Development (SDD). Detalhes de uso sessão a sessão estão em [`AI_USAGE_LOG.md`](AI_USAGE_LOG.md); a declaração formal consta no
 início do notebook final.
+
+---
+
+# Parte 3 — Extensão: workloads reais + NSGA-II
+
+## 3.1 Objetivo e relação com o artigo
+
+O autoscaler das partes 1 e 2 serve de base para um trabalho de
+metaheurísticas: replicar o **método** de Ullah, Li, Hussain e Shen,
+["Genetic optimization of fuzzy membership functions for cloud resource
+provisioning"](https://amjad-ullah.netlify.app/publication/conference-paper/3/3.pdf)
+(IEEE SSCI 2016). No artigo, o NSGA-II otimiza as funções de pertinência de
+um controlador fuzzy com dois objetivos, **violação de SLO** e **custo**,
+sobre traces reais (NASA-HTTP e WorldCup98). Aqui o mesmo método é aplicado
+ao controlador deste projeto.
+
+Replica-se o método, **não os números absolutos**: o ambiente é outro
+(simulador próprio em Python, em vez do CloudSim), a arquitetura do fuzzy é
+outra e a métrica de SLO não é a mesma (ver [3.7](#37-divergências-em-relação-ao-artigo)).
+As decisões e a análise completa estão em [`docs/SPEC.md`](docs/SPEC.md)
+(seção 8) e [`docs/DECISOES.md`](docs/DECISOES.md).
+
+## 3.2 Workloads
+
+| | NASA-HTTP | WorldCup98 |
+|---|---|---|
+| Fonte | [Internet Traffic Archive](https://ita.ee.lbl.gov/html/contrib/NASA-HTTP.html) | [Internet Traffic Archive](https://ita.ee.lbl.gov/html/contrib/WorldCup.html) |
+| Arquivo | log de julho/1995 (ASCII) | `wc_day78_2.gz`: final da Copa, 12/07/1998 (binário) |
+| Janela de 4 h | 13/07/1995 07:49–11:48 | 12/07/1998 20:00–23:59 |
+| Requisições/min (mín / média / máx) | 6 / 190 / 405 | 10.342 / 21.623 / 41.955 |
+| Fator de escala | 0,2222 | 0,002145 |
+
+- **Leitura** (`src/workloads.py`): a NASA é lida linha a linha, descartando
+  linhas malformadas (1 em 1.891.715); o WorldCup é lido direto com numpy,
+  em registros binários de 20 bytes *big-endian*.
+- **Janela:** 240 minutos centrados no minuto de maior tráfego (o artigo não
+  informa quais dias nem janelas usou).
+- **Escala:** linear, levando o pico a **90 requisições por passo**, perto do
+  limite do simulador (`n_max × capacidade = 100`), para o controlador
+  precisar escalar de verdade. `tendencia` fica dentro do domínio fuzzy nos
+  dois traces; `fila` passa de 50 em 2,9% dos passos da NASA.
+- As séries processadas estão versionadas em `data/nasa_4h.csv` e
+  `data/wc98_4h.csv`. A figura abaixo, no formato da Fig. 4 do artigo, usa
+  os valores **originais** (antes da escala).
+
+![workloads reais: WorldCup98 e NASA-HTTP, requisições por minuto em 4 horas](docs/fig4_workloads.png)
+
+O terceiro workload do artigo ("Dualphase") não tem fonte publicada e ficou
+de fora.
+
+## 3.3 Ambiente com trace e baseline
+
+`ConfigAmbiente(serie_chegadas=...)` troca a senoide/Poisson/pico por uma
+série externa: 1 passo = 1 minuto, **sem ruído** (as chegadas são as
+requisições reais) e com o número de passos igual ao tamanho da série.
+`config_para_trace("nasa" | "wc98")` devolve o ambiente pronto. O modo
+sintético continua funcionando como antes (há teste de regressão).
+
+O limite de SLO nos traces é **1 minuto** (no modo sintético continua 2).
+Com 2 minutos, o fuzzy manual não violava nenhum passo no WorldCup, e o
+desvio relativo do SLO ficava indefinido. A escolha foi feita **depois** de
+medir essa sensibilidade, e isso está registrado em
+[`docs/DECISOES.md`](docs/DECISOES.md).
+
+**Baseline** (fuzzy manual da Parte 1, 240 passos):
+
+| Workload | Custo | Violação de SLO |
+|---|---|---|
+| NASA | 1214 | 17,92% (43 passos) |
+| WorldCup98 | 1309 | 5,42% (13 passos) |
+
+## 3.4 NSGA-II
+
+`src/otimizacao.py`, com [pymoo](https://pymoo.org/) 0.6.2:
+
+- **Problema:** 14 variáveis reais (os pontos das funções de pertinência, no
+  vetor de `params_to_controller`), limitadas aos domínios das variáveis
+  fuzzy. Dois objetivos a minimizar: `slo_violations` e `cost`, vindos de
+  `avaliar()`. As 27 regras não mudam.
+- **Operadores:** SBX (probabilidade 0,9, η = 15) e mutação polinomial
+  (η = 20, probabilidade 1/14), população **40** e **30 gerações**
+  (1200 avaliações por execução).
+- **Reparo:** o `repair()` do controlador é aplicado pelo pymoo antes de
+  avaliar, para que cruzamento e mutação não gerem funções fora de ordem.
+  Controladores que não conseguem defuzzificar recebem a pior pontuação.
+- **Paralelismo:** a avaliação da população usa até 16 processos (cada
+  avaliação leva ~2 s em série). O resultado não depende do número de
+  processos.
+- **Soluções extraídas** de cada frente (como na Tabela III do artigo):
+  melhor em custo, melhor em SLO e **combinada**. Duas definições de
+  "combinada" são calculadas: a do artigo (menor `RPD_custo + RPD_slo`) e a
+  mais próxima do ponto ideal, com os objetivos normalizados.
+- **RPD** (desvio percentual relativo): `(otimizado − baseline) / baseline × 100`;
+  **negativo = melhoria**.
+
+## 3.5 Como reproduzir
+
+Tudo a partir da raiz do projeto, com as dependências instaladas
+(`pip install -r requirements.txt`):
+
+```bash
+# 1. baixar os traces brutos (~64 MB; o servidor é lento; retoma se cair)
+python scripts/baixar_traces.py
+
+# 2. gerar data/*.csv e docs/fig4_workloads.png (os CSVs já estão versionados)
+python scripts/preparar_workloads.py
+
+# 3. medir a baseline manual nos dois traces
+python scripts/rodar_experimentos.py --apenas-baseline
+
+# 4. piloto: 1 execução na NASA (~5 min)
+python scripts/rodar_experimentos.py --traces nasa --seeds 1 --saida outputs/piloto
+
+# 5. rodada completa: 5 seeds por trace (~51 min na máquina usada)
+python scripts/rodar_experimentos.py --traces nasa --saida outputs/final/nasa
+python scripts/rodar_experimentos.py --traces wc98 --saida outputs/final/wc98
+
+# 6. gráfico consolidado das frentes
+python scripts/plotar_consolidado.py --entrada outputs/final --saida docs/resultados/pareto_consolidado.png
+```
+
+Cada execução grava a frente de Pareto (`.csv`), os dados da rodada (`.json`)
+e um gráfico; as tabelas saem em CSV e Markdown. As seeds do NSGA-II são
+1 a 5. Os resultados da rodada final estão versionados em
+[`docs/resultados/`](docs/resultados/), com o computador, as versões das
+bibliotecas e os logs.
+
+## 3.6 Resultados
+
+Cinco seeds por trace; média das cinco (tabelas completas, com desvio padrão,
+melhor e pior, em [`docs/resultados/tabelas.md`](docs/resultados/tabelas.md)):
+
+| Trace (baseline) | Solução | Custo | RPD custo | Violação de SLO | RPD SLO |
+|---|---|---|---|---|---|
+| NASA (1214; 17,92%) | Combinada (artigo) | 1317 ± 59 | +8,50% | 2,50% ± 1,93 | −86,05% |
+| | Combinada (ponto ideal) | 1103 ± 7 | −9,11% | 16,17% ± 4,19 | −9,77% |
+| WorldCup98 (1309; 5,42%) | Combinada (artigo) | 1222 ± 18 | −6,63% | 0,00% | −100% |
+| | Combinada (ponto ideal) | 1141 ± 5 | −12,85% | 11,58% ± 1,36 | +113,85% |
+
+![frentes de Pareto das 5 seeds por workload, com o fuzzy manual marcado](docs/resultados/pareto_consolidado.png)
+
+- Nos dois traces, **todas as seeds** encontraram soluções melhores que a
+  baseline nos dois objetivos ao mesmo tempo (NASA: 4 a 8 por frente;
+  WorldCup98: 5 a 9).
+- No **WorldCup98**, a combinada do artigo zera a violação **e** reduz o
+  custo nas 5 seeds.
+- Na **NASA**, a combinada do artigo reduz muito a violação, mas custa mais
+  que a baseline nas 5 seeds, ou seja, há uma troca entre os objetivos.
+- A combinada pelo **ponto ideal** é sensível aos extremos da frente: viola
+  mais que a baseline em todas as seeds do WorldCup98 e em 2 das 5 da NASA.
+- A "melhor em custo" é degenerada nos dois traces (viola em quase todo
+  passo), e zerar a violação na NASA custa cerca de 45% a mais.
+- Em 12.000 avaliações, 3 controladores não defuzzificaram e foram
+  penalizados.
+
+## 3.7 Divergências em relação ao artigo
+
+| Aspecto | Artigo | Este projeto |
+|---|---|---|
+| Ambiente | CloudSim (Java) | simulador próprio em Python (fila de fluxo, passo de 1 min) |
+| Fuzzy | supervisor de 13 regras que escolhe entre 3 controladores integrais | decide direto o Δ de instâncias (27 regras; CPU, fila/instância, tendência) |
+| Cromossomo | 64 bits, 17 parâmetros de pertinência e o operador de defuzzificação | 14 genes reais; defuzzificação fixa (centroide) |
+| Restrições | indivíduos inválidos descartados e substituídos | indivíduos reparados |
+| NSGA-II | população e probabilidade de cruzamento adaptativas | NSGA-II padrão do pymoo |
+| SLO | job com execução acima de 1 s (serviço de 10 a 500 ms) | passo com espera estimada acima de 1 min |
+| Custo | "$", pelo tempo de uso das VMs | soma de instâncias por passo |
+| Parâmetros do GA, nº de execuções, janelas e escala | não informados | população 40, 30 gerações, 5 seeds, janela de 4 h no pico, pico escalado para 90 |
+| Workloads | NASA, WorldCup98 e "Dualphase" | só NASA e WorldCup98 |
+
+Um ponto que não consegui reproduzir: a Fig. 4(b) do artigo mostra a NASA
+entre cerca de 15 e 40 **mil** requisições por minuto, mas no log público de
+julho/1995 o maior minuto tem 405. Há mais detalhes em
+[`docs/DECISOES.md`](docs/DECISOES.md).
+
+## 3.8 Limitações da extensão
+
+- **Mesma janela para otimizar e avaliar.** Não sei se as soluções
+  generalizam para outro dia ou outro trace.
+- **Poucas seeds e sem teste estatístico.** São 5 execuções por trace.
+- **Avaliação determinística.** Nos traces não há ruído, então as seeds medem
+  a variabilidade da busca, não a do ambiente.
+- **Limite de SLO escolhido depois de ver os dados.** Com 2 minutos, o
+  WorldCup98 não tinha violação na baseline. Além disso, a base do RPD de
+  SLO nesse trace é de só 13 passos.
+- **Métrica de SLO diferente da do artigo**, mais grossa (um passo com muitas
+  requisições pesa como um com poucas) e com limite mais folgado (1 min
+  contra 1 s).
+- **Resultados de uma única máquina** (i9-13900HX). Os tempos variam muito
+  conforme a máquina e o momento.
+- **Só as funções de pertinência são otimizadas.** As regras continuam
+  escritas à mão.
