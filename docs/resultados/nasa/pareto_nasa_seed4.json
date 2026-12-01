@@ -1,0 +1,12 @@
+{
+  "trace": "nasa",
+  "seed": 4,
+  "tempo_s": 305.8,
+  "n_avaliacoes": 1200,
+  "n_penalizados": 0,
+  "pop_size": 40,
+  "n_gen": 30,
+  "crossover": "SBX(prob=0.9, eta=15)",
+  "mutacao": "PM(eta=20, prob=1/14)",
+  "n_processos": 16
+}
